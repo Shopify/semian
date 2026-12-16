@@ -27,6 +27,13 @@ class TestNetHTTP < Minitest::Test
     Thread.current[:sub_resource_name] = nil
   end
 
+  def test_static_semian_configuration
+    with_semian_configuration(DEFAULT_SEMIAN_OPTIONS.merge(name: :shared)) do
+      http = Net::HTTP.new("example.org", 443)
+      assert_equal("nethttp_shared", http.semian_identifier)
+    end
+  end
+
   def test_semian_identifier
     with_server do
       with_semian_configuration do

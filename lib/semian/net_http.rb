@@ -67,7 +67,9 @@ module Semian
       end
 
       def retrieve_semian_configuration(host, port)
-        @semian_configuration.call(host, port) if @semian_configuration.respond_to?(:call)
+        return @semian_configuration.call(host, port) if @semian_configuration.respond_to?(:call)
+
+        @semian_configuration if @semian_configuration.is_a?(Hash)
       end
       # rubocop:enable ThreadSafety/ClassInstanceVariable
 

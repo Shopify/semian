@@ -316,10 +316,9 @@ by associating callback functions with `Semian::NetHTTP`, perhaps in an initiali
 
 ##### Naming and Options
 
-To give Semian parameters, assign a `proc` to `Semian::NetHTTP.semian_configuration`
-that takes a two parameters, `host` and `port` like `127.0.0.1`,`443` or `github_com`,`80`,
-and returns a `Hash` with configuration parameters as follows. The `proc` is used as a
-callback to initialize the configuration options, similar to other adapters.
+Assign a configuration hash to `Semian::NetHTTP.semian_configuration` to share the same
+named resource across hosts. To configure each endpoint separately, assign a `proc` that
+takes `host` and `port` and returns the configuration hash for that endpoint.
 
 ```ruby
 SEMIAN_PARAMETERS = { tickets: 1,
