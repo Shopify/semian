@@ -66,6 +66,83 @@ class TestCircuitBreaker < Minitest::Test
     assert_match(/State transition from open to half_open/, @strio.string)
   end
 
+  def test_a_half_open_failure_that_opens_the_circuit_after_another_probe_closed_it_does_not_leave_it_open_forever
+    resource = Semian.register(
+      :reopened_late,
+      bulkhead: false,
+      exceptions: [SomeError],
+      error_threshold: 2,
+      error_timeout: 5,
+      success_threshold: 2,
+    )
+    errors = resource.circuit_breaker.instance_variable_get(:@errors)
+    half_open_cicuit!(resource)
+    resource.acquire { nil }
+    opening = Queue.new
+    resume = Queue.new
+    Semian.subscribe(:circuit_breaker_race_test) do |event, _resource, _scope, _adapter, payload|
+      next unless event == :state_change && payload[:state] == :open
+
+      opening << true
+      resume.pop(timeout: 5)
+    end
+    failer = Thread.new { trigger_error!(resource) }
+
+    assert(opening.pop(timeout: 5), "Expected the failing probe to start opening the circuit")
+    assert_predicate(resource, :half_open?)
+
+    resource.acquire { nil }
+
+    assert_predicate(resource, :closed?)
+    assert_nil(errors.last)
+
+    resume << true
+
+    assert(failer.join(5), "Expected the failing probe to finish")
+    assert_predicate(resource, :open?)
+    refute_nil(errors.last, "Expected the open circuit to remember when the last error happened")
+    time_travel(4) { assert_circuit_opened(resource) }
+    time_travel(6) do
+      assert_circuit_closed(resource)
+      assert_predicate(resource, :half_open?)
+      assert_circuit_closed(resource)
+      assert_predicate(resource, :closed?)
+    end
+  ensure
+    failer&.kill&.join
+    Semian.unsubscribe(:circuit_breaker_race_test)
+    Semian.destroy(:reopened_late)
+  end
+
+  def test_a_subscriber_resetting_the_circuit_while_it_opens_does_not_deadlock_or_leave_it_open_forever
+    Semian.subscribe(:circuit_breaker_race_test) do |event, resource, _scope, _adapter, payload|
+      resource.reset if event == :state_change && payload[:state] == :open
+    end
+    opener = Thread.new { open_circuit! }
+
+    assert(opener.join(5), "Expected the circuit to finish opening")
+    assert_predicate(@resource, :open?)
+    refute_nil(@resource.circuit_breaker.instance_variable_get(:@errors).last)
+    time_travel(4) { assert_circuit_opened }
+    time_travel(6) do
+      assert_circuit_closed
+      assert_predicate(@resource, :closed?)
+    end
+  ensure
+    opener&.kill&.join
+    Semian.unsubscribe(:circuit_breaker_race_test)
+  end
+
+  def test_an_open_circuit_with_no_errors_recovers
+    open_circuit!
+    @resource.circuit_breaker.instance_variable_get(:@errors).clear
+
+    assert_predicate(@resource, :open?)
+    refute_predicate(@resource.circuit_breaker, :in_use?)
+    assert_circuit_closed
+    assert_predicate(@resource, :closed?)
+  end
+
   def test_once_success_threshold_is_reached_only_error_threshold_will_open_the_circuit_again
     half_open_cicuit!
 

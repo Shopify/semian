@@ -114,10 +114,12 @@ module Semian
     end
 
     def close_state
-      @state.close!
-      @errors.clear
-      # Reset exponential backoff when circuit closes
-      @current_error_timeout = @exponential_backoff_error_timeout ? @exponential_backoff_initial_timeout : @error_timeout
+      @state.synchronize do
+        @state.close!
+        @errors.clear
+        # Reset exponential backoff when circuit closes
+        @current_error_timeout = @exponential_backoff_error_timeout ? @exponential_backoff_initial_timeout : @error_timeout
+      end
     end
 
     def transition_to_open(scope: nil, adapter: nil)
@@ -127,17 +129,27 @@ module Semian
     end
 
     def open_state
-      @state.open!
+      @state.synchronize do
+        # A close or reset during notification may have cleared the last error; keep a timestamp for recovery.
+        @errors << Process.clock_gettime(Process::CLOCK_MONOTONIC) if @errors.empty?
+        @state.open!
+      end
     end
 
     def transition_to_half_open(scope: nil, adapter: nil)
       notify_state_transition(:half_open, scope: scope, adapter: adapter)
       log_state_transition(:half_open)
-      @state.half_open!
-      @successes.reset
-      # Multiply the backoff timeout when circuit opens (up to the max error_timeout)
-      if @exponential_backoff_error_timeout && @current_error_timeout < @error_timeout
-        @current_error_timeout = [@current_error_timeout * @exponential_backoff_multiplier, @error_timeout].min
+      half_open_state
+    end
+
+    def half_open_state
+      @state.synchronize do
+        @state.half_open!
+        @successes.reset
+        # Multiply the backoff timeout when circuit opens (up to the max error_timeout)
+        if @exponential_backoff_error_timeout && @current_error_timeout < @error_timeout
+          @current_error_timeout = [@current_error_timeout * @exponential_backoff_multiplier, @error_timeout].min
+        end
       end
     end
 
@@ -151,7 +163,7 @@ module Semian
 
     def error_timeout_expired?
       last_error_time = @errors.last
-      return false unless last_error_time
+      return open? unless last_error_time
 
       last_error_time + @current_error_timeout < Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
