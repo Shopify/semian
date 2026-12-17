@@ -144,13 +144,9 @@ module Semian
       @outcomes.clear { super }
     end
 
-    # A close that finished while this failure was being notified forgot when the last error happened; without it the
-    # circuit would stay open forever.
+    # Keep the same outcomes -> state lock order as close_state.
     def open_state
-      @outcomes.synchronize do
-        @errors << Process.clock_gettime(Process::CLOCK_MONOTONIC) if @errors.empty?
-        super
-      end
+      @outcomes.synchronize { super }
     end
 
     def transition_error_rate

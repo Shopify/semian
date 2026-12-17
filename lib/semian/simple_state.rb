@@ -37,6 +37,10 @@ module Semian
         close!
       end
 
+      def synchronize
+        yield
+      end
+
       def destroy
         reset
       end
@@ -45,8 +49,14 @@ module Semian
 
   module ThreadSafe
     class State < Simple::State
-      # These operations are already safe for a threaded environment since it's
-      # a simple assignment.
+      def initialize
+        @lock = Mutex.new
+        super
+      end
+
+      def synchronize(&block)
+        @lock.synchronize(&block)
+      end
     end
   end
 end
