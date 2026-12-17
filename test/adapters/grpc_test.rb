@@ -63,6 +63,13 @@ class TestGRPC < Minitest::Test
     GC.start
   end
 
+  def test_static_semian_configuration
+    Semian::GRPC.instance_variable_set(:@semian_configuration, nil)
+    Semian::GRPC.semian_configuration = SEMIAN_OPTIONS
+
+    assert_equal(:testing, @stub.semian_identifier)
+  end
+
   def test_semian_identifier
     assert_equal(@host, @stub.semian_identifier)
   end
